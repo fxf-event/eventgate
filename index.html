@@ -8,7 +8,7 @@
       name="description"
       content="Event registration with instant QR pass generation and event-day QR check-in scanner."
     />
-    <meta property="og:title" content="EventGate Event Registration &amp; QR Check-in" />
+    <meta property="og:title" content="EventGate — Event Registration &amp; QR Check-in" />
     <meta
       property="og:description"
       content="Event registration with instant QR pass generation and event-day QR check-in scanner."
@@ -1164,7 +1164,7 @@
             <span id="auth-user-email" class="auth-email"></span>
             <button type="button" id="topbar-signout-btn" class="btn btn-ghost btn-sm">Sign Out</button>
           </div>
-          <button type="button" id="topbar-signin-btn" class="btn btn-primary btn-sm">Staff Sign In</button>
+          <button type="button" id="topbar-signin-btn" class="btn btn-primary btn-sm">Owner Sign In</button>
         </div>
       </header>
 
@@ -1228,7 +1228,7 @@
                       id="reg-fullname"
                       name="fullName"
                       autocomplete="name"
-                      placeholder="e.g.abebe kebede"
+                      placeholder="e.g. Jordan Mercer"
                       minlength="2"
                       maxlength="100"
                       required
@@ -1243,7 +1243,7 @@
                       id="reg-phone"
                       name="phone"
                       autocomplete="tel"
-                      placeholder="+251 967 356 378"
+                      placeholder="+1 555 019 2834"
                       minlength="7"
                       maxlength="25"
                       required
@@ -1263,7 +1263,7 @@
                       maxlength="64"
                       required
                     />
-                    <span class="field-hint">@abebe_kebede</span>
+                    <span class="field-hint">Example: @jordan_mercer</span>
                     <span class="field-error" id="err-telegram"></span>
                   </div>
 
@@ -1328,10 +1328,10 @@
              ================================================================ -->
         <section id="view-scanner" class="view-section" aria-labelledby="scanner-heading">
           <div id="scanner-auth-gate" class="surface-panel auth-gate">
-            <p class="kicker">Staff Check-In Terminal</p>
+            <p class="kicker">Owner Check-In Terminal</p>
             <h1 id="scanner-heading">Sign In to Scan QR Passes</h1>
             <p class="lead-copy">
-              Sign in with an authorized staff or admin Google account so scanned QR codes display attendee information and sync check-ins across devices.
+              Sign in with your authorized owner Google account so scanned QR codes display attendee information and record check-ins.
             </p>
             <div id="scanner-unauthorized-info" class="inline-alert inline-alert-error hidden"></div>
             <div style="margin-top: 1.25rem;">
@@ -1428,10 +1428,10 @@
              ================================================================ -->
         <section id="view-attendees" class="view-section" aria-labelledby="attendees-heading">
           <div id="admin-auth-gate" class="surface-panel auth-gate">
-            <p class="kicker">Admin Console</p>
+            <p class="kicker">Owner Console</p>
             <h1 id="attendees-heading">Registered Attendees</h1>
             <p class="lead-copy">
-              Sign in with an administrator Google account to view all registered attendees, export lists, and authorize scanner staff.
+              Sign in with your owner Google account to view registered attendees and export attendance lists.
             </p>
             <div id="admin-unauthorized-info" class="inline-alert inline-alert-error hidden"></div>
             <div style="margin-top: 1.25rem;">
@@ -1508,46 +1508,6 @@
                 </table>
               </div>
             </div>
-
-            <!-- Staff Access -->
-            <div class="surface-panel staff-panel">
-              <div>
-                <h2>Scanner Staff Access</h2>
-                <p style="font-size: 0.86rem; color: var(--text-secondary); margin-top: 0.2rem;">
-                  Authorize additional staff Google emails so they can sign in and scan QR screenshots on event day.
-                </p>
-              </div>
-
-              <form id="staff-invite-form" class="invite-form">
-                <div class="field-group">
-                  <label for="invite-email">Staff Google Email</label>
-                  <input type="email" id="invite-email" placeholder="staff@gmail.com" required />
-                </div>
-                <div class="field-group">
-                  <label for="invite-role">Role</label>
-                  <select id="invite-role">
-                    <option value="staff">Scanner Staff</option>
-                    <option value="admin">Administrator</option>
-                  </select>
-                </div>
-                <div>
-                  <button type="submit" id="invite-submit-btn" class="btn btn-primary">Authorize Email</button>
-                </div>
-              </form>
-
-              <div id="staff-invite-alert" class="inline-alert hidden"></div>
-
-              <div class="staff-lists-grid">
-                <div>
-                  <h3 class="mini-heading">Authorized Invites</h3>
-                  <div id="staff-invites-list" class="compact-list"></div>
-                </div>
-                <div>
-                  <h3 class="mini-heading">Active Staff</h3>
-                  <div id="staff-members-list" class="compact-list"></div>
-                </div>
-              </div>
-            </div>
           </div>
         </section>
       </main>
@@ -1586,9 +1546,11 @@
       import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
       import {
         getAuth,
+        getRedirectResult,
         GoogleAuthProvider,
         onAuthStateChanged,
         signInWithPopup,
+        signInWithRedirect,
         signOut,
       } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
       import {
@@ -1622,7 +1584,7 @@
       };
 
       const APP_CONFIG = {
-        BOOTSTRAPPED_ADMIN_EMAIL: 'semerkelil11@gmail.com',
+        OWNER_ADMIN_EMAIL: 'semerkelil11@gmail.com',
         USE_CLOUD_FUNCTION: false,
         CLOUD_FUNCTION_CHECKIN_URL: '',
       };
@@ -1688,15 +1650,12 @@
         activeView: 'register',
         user: null,
         role: null,
+        lastAuthError: null,
         registrations: [],
-        staffMembers: [],
-        staffInvites: [],
         checkInLogs: [],
         filters: { search: '', status: 'all' },
         unsubscribers: {
           registrations: null,
-          staff: null,
-          invites: null,
           checkInLogs: null,
         },
         currentPass: null,
@@ -2129,59 +2088,96 @@
       /* ====================================================================
          7. AUTHENTICATION & ROLE ACCESS
          ==================================================================== */
+      function isInAppBrowser() {
+        const ua = navigator.userAgent || '';
+        return /Telegram|FBAN|FBAV|Instagram|WhatsApp|Snapchat|Line|MicroMessenger|; wv\b/i.test(ua);
+      }
+
+      function showGateAuthError(message) {
+        state.lastAuthError = message;
+        ['scanner-unauthorized-info', 'admin-unauthorized-info'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.textContent = message;
+          el.classList.remove('hidden');
+        });
+        showGlobalBanner(message, 'error');
+      }
+
+      function clearGateAuthErrors() {
+        state.lastAuthError = null;
+        ['scanner-unauthorized-info', 'admin-unauthorized-info'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.textContent = '';
+          el.classList.add('hidden');
+        });
+      }
+
+      function formatAuthErrorMessage(err) {
+        const code = err && err.code ? err.code : '';
+        const host = window.location.hostname || window.location.origin;
+
+        if (code === 'auth/unauthorized-domain') {
+          return `Domain "${host}" is not authorized in Firebase. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`;
+        }
+        if (code === 'auth/popup-blocked') {
+          return 'Sign-in popup was blocked by your browser. Allow popups or open this link in Chrome or Safari.';
+        }
+        if (isInAppBrowser()) {
+          return 'Google Sign-In is blocked inside in-app browsers (such as Telegram or WhatsApp). Open this link in Chrome or Safari to sign in.';
+        }
+        if (code === 'auth/popup-closed-by-user') {
+          return 'Sign-in window closed before completing. If using an in-app browser, open this page in Chrome or Safari and try again.';
+        }
+        return `Sign-in failed: ${err && err.message ? err.message : 'Unable to sign in.'}`;
+      }
+
       async function signInWithGoogle() {
+        // Re-apply prompt synchronously so Google always shows the account chooser
+        // without calling async signOut() before signInWithPopup (which breaks mobile popups).
+        clearGateAuthErrors();
+        googleProvider.setCustomParameters({ prompt: 'select_account' });
+        const startedAt = Date.now();
+
         try {
           await signInWithPopup(auth, googleProvider);
         } catch (err) {
-          if (err && err.code === 'auth/popup-closed-by-user') return;
+          const code = err && err.code ? err.code : '';
+          const elapsedMs = Date.now() - startedAt;
+          const isStandalone = window.self === window.top;
+
+          if (
+            isStandalone &&
+            (code === 'auth/popup-blocked' ||
+              code === 'auth/operation-not-supported-in-this-environment' ||
+              code === 'auth/cancelled-popup-request')
+          ) {
+            try {
+              await signInWithRedirect(auth, googleProvider);
+              return;
+            } catch (redirectErr) {
+              console.error('Google Redirect Sign-In error:', redirectErr);
+              showGateAuthError(formatAuthErrorMessage(redirectErr));
+              return;
+            }
+          }
+
+          if (code === 'auth/popup-closed-by-user' && elapsedMs >= 1500 && !isInAppBrowser()) {
+            return;
+          }
+
           console.error('Google Sign-In error:', err);
-          showGlobalBanner(`Sign-in failed: ${err.message || 'Unable to sign in.'}`, 'error');
+          showGateAuthError(formatAuthErrorMessage(err));
         }
       }
 
       async function resolveUserRole(user) {
         if (!user || !user.email || !user.emailVerified) return null;
-
         const emailLower = user.email.trim().toLowerCase();
-        if (emailLower === APP_CONFIG.BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+        if (emailLower === APP_CONFIG.OWNER_ADMIN_EMAIL.toLowerCase()) {
           return 'admin';
         }
-
-        const staffRef = doc(db, 'staff', user.uid);
-        try {
-          const staffSnap = await getDoc(staffRef);
-          if (staffSnap.exists()) {
-            const d = staffSnap.data();
-            return d.active ? d.role : null;
-          }
-        } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `staff/${user.uid}`);
-        }
-
-        const inviteHash = await sha256Hex(emailLower);
-        try {
-          const inviteSnap = await getDoc(doc(db, 'staffInvites', inviteHash));
-          if (inviteSnap.exists()) {
-            const inv = inviteSnap.data();
-            if (inv.active && inv.email.trim().toLowerCase() === emailLower) {
-              const now = serverTimestamp();
-              await setDoc(staffRef, {
-                uid: user.uid,
-                email: emailLower,
-                displayName: (user.displayName || emailLower).slice(0, 100),
-                role: inv.role,
-                active: true,
-                inviteHash,
-                createdAt: now,
-                updatedAt: now,
-              });
-              return inv.role;
-            }
-          }
-        } catch (err) {
-          console.warn('Invite lookup skipped:', err);
-        }
-
         return null;
       }
 
@@ -2215,39 +2211,49 @@
 
           scannerGate.classList.remove('hidden');
           scannerWorkspace.classList.add('hidden');
-          scannerUnauth.classList.add('hidden');
+          scannerSignInBtn.textContent = 'Sign In with Google';
           scannerSignInBtn.classList.remove('hidden');
 
           adminGate.classList.remove('hidden');
           adminWorkspace.classList.add('hidden');
-          adminUnauth.classList.add('hidden');
+          adminSignInBtn.textContent = 'Sign In with Google';
           adminSignInBtn.classList.remove('hidden');
+
+          if (state.lastAuthError) {
+            showGateAuthError(state.lastAuthError);
+          } else if (isInAppBrowser()) {
+            showGateAuthError(
+              'In-app browser detected. If Google Sign-In is rejected, open this page in Chrome or Safari.'
+            );
+          } else {
+            clearGateAuthErrors();
+          }
           return;
         }
 
-        userEmailEl.textContent = `${state.user.email} (${state.role || 'visitor'})`;
+        userEmailEl.textContent = `${state.user.email} (${state.role === 'admin' ? 'owner' : 'unauthorized'})`;
         userSummary.classList.remove('hidden');
         signInBtn.classList.add('hidden');
 
-        if (state.role === 'admin' || state.role === 'staff') {
+        if (state.role === 'admin') {
+          clearGateAuthErrors();
           scannerGate.classList.add('hidden');
           scannerWorkspace.classList.remove('hidden');
-        } else {
-          scannerGate.classList.remove('hidden');
-          scannerWorkspace.classList.add('hidden');
-          scannerSignInBtn.classList.add('hidden');
-          scannerUnauth.textContent = `Signed in as ${state.user.email}. Ask the admin (${APP_CONFIG.BOOTSTRAPPED_ADMIN_EMAIL}) to authorize your email under Attendees -> Scanner Staff Access.`;
-          scannerUnauth.classList.remove('hidden');
-        }
-
-        if (state.role === 'admin') {
           adminGate.classList.add('hidden');
           adminWorkspace.classList.remove('hidden');
         } else {
+          scannerGate.classList.remove('hidden');
+          scannerWorkspace.classList.add('hidden');
+          scannerSignInBtn.textContent = 'Switch Google Account';
+          scannerSignInBtn.classList.remove('hidden');
+          scannerUnauth.textContent = `Signed in as ${state.user.email}. Scanner access is restricted strictly to ${APP_CONFIG.OWNER_ADMIN_EMAIL}. Tap "Switch Google Account" to choose a different Gmail.`;
+          scannerUnauth.classList.remove('hidden');
+
           adminGate.classList.remove('hidden');
           adminWorkspace.classList.add('hidden');
-          adminSignInBtn.classList.add('hidden');
-          adminUnauth.textContent = `Signed in as ${state.user.email}. Administrator permissions are required to view the full attendee directory.`;
+          adminSignInBtn.textContent = 'Switch Google Account';
+          adminSignInBtn.classList.remove('hidden');
+          adminUnauth.textContent = `Signed in as ${state.user.email}. Attendee directory access is restricted strictly to ${APP_CONFIG.OWNER_ADMIN_EMAIL}. Tap "Switch Google Account" to choose a different Gmail.`;
           adminUnauth.classList.remove('hidden');
         }
       }
@@ -2265,26 +2271,6 @@
             (err) => handleFirestoreError(err, OperationType.LIST, 'registrations')
           );
 
-          state.unsubscribers.staff = onSnapshot(
-            query(collection(db, 'staff'), limit(100)),
-            (snap) => {
-              state.staffMembers = snap.docs.map((d) => d.data());
-              renderStaffLists();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'staff')
-          );
-
-          state.unsubscribers.invites = onSnapshot(
-            query(collection(db, 'staffInvites'), limit(100)),
-            (snap) => {
-              state.staffInvites = snap.docs.map((d) => d.data());
-              renderStaffLists();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'staffInvites')
-          );
-        }
-
-        if (state.role === 'admin' || state.role === 'staff') {
           state.unsubscribers.checkInLogs = onSnapshot(
             query(collection(db, 'checkInLogs'), orderBy('checkedInAt', 'desc'), limit(30)),
             (snap) => {
@@ -2321,12 +2307,12 @@
           return;
         }
 
-        if (!state.user || (state.role !== 'admin' && state.role !== 'staff')) {
+        if (!state.user || state.role !== 'admin') {
           displayScanResult(
             'error',
             'UNAUTHORIZED',
-            'Staff Sign-In Required',
-            'Sign in with an authorized staff account to scan attendees.',
+            'Owner Sign-In Required',
+            `Sign in as ${APP_CONFIG.OWNER_ADMIN_EMAIL} to scan attendees.`,
             null
           );
           playFeedbackTone('error');
@@ -2814,80 +2800,6 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
 
-      async function handleInviteSubmit(event) {
-        event.preventDefault();
-        hideInlineAlert('staff-invite-alert');
-        const email = document.getElementById('invite-email').value.trim().toLowerCase();
-        const role = document.getElementById('invite-role').value === 'admin' ? 'admin' : 'staff';
-        if (!isValidEmail(email)) {
-          showInlineAlert('staff-invite-alert', 'Enter a valid email address.', 'error');
-          return;
-        }
-        const btn = document.getElementById('invite-submit-btn');
-        btn.disabled = true;
-        try {
-          const inviteHash = await sha256Hex(email);
-          await setDoc(doc(db, 'staffInvites', inviteHash), {
-            inviteHash,
-            email,
-            role,
-            active: true,
-            invitedByUid: state.user.uid,
-            createdAt: serverTimestamp(),
-          });
-          document.getElementById('invite-email').value = '';
-          showInlineAlert('staff-invite-alert', `Authorized ${email} (${role}).`, 'success');
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, 'staffInvites');
-        } finally {
-          btn.disabled = false;
-        }
-      }
-
-      function renderStaffLists() {
-        const invEl = document.getElementById('staff-invites-list');
-        const memEl = document.getElementById('staff-members-list');
-
-        invEl.innerHTML =
-          state.staffInvites.length === 0
-            ? '<p class="muted-empty">No invites yet.</p>'
-            : state.staffInvites
-                .map(
-                  (inv) => `
-                  <div class="compact-item">
-                    <div>
-                      <strong>${escapeHtml(inv.email)}</strong>
-                      <span class="cell-secondary">${escapeHtml(inv.role)} · ${inv.active ? 'Active' : 'Revoked'}</span>
-                    </div>
-                    <button type="button" class="btn btn-ghost btn-xs" data-staff-action="toggle-invite" data-hash="${escapeHtml(
-                      inv.inviteHash
-                    )}">${inv.active ? 'Revoke' : 'Restore'}</button>
-                  </div>
-                `
-                )
-                .join('');
-
-        memEl.innerHTML =
-          state.staffMembers.length === 0
-            ? '<p class="muted-empty">No additional staff signed in yet.</p>'
-            : state.staffMembers
-                .map(
-                  (m) => `
-                  <div class="compact-item">
-                    <div>
-                      <strong>${escapeHtml(m.displayName)}</strong>
-                      <span class="cell-secondary">${escapeHtml(m.email)} · ${escapeHtml(m.role)} · ${
-                        m.active ? 'Enabled' : 'Disabled'
-                      }</span>
-                    </div>
-                    <button type="button" class="btn btn-ghost btn-xs" data-staff-action="toggle-member" data-uid="${escapeHtml(
-                      m.uid
-                    )}">${m.active ? 'Disable' : 'Enable'}</button>
-                  </div>
-                `
-                )
-                .join('');
-      }
 
       /* ====================================================================
          10. EVENT BINDING & BOOTSTRAP
@@ -2979,21 +2891,6 @@
           else if (action === 'delete') await deleteRegistration(regId);
         });
 
-        // Staff invites
-        document.getElementById('staff-invite-form').addEventListener('submit', handleInviteSubmit);
-        document.getElementById('view-attendees').addEventListener('click', async (e) => {
-          const btn = e.target.closest('button[data-staff-action]');
-          if (!btn) return;
-          if (btn.dataset.staffAction === 'toggle-invite') {
-            const inv = state.staffInvites.find((i) => i.inviteHash === btn.dataset.hash);
-            if (!inv) return;
-            await updateDoc(doc(db, 'staffInvites', inv.inviteHash), { active: !inv.active });
-          } else if (btn.dataset.staffAction === 'toggle-member') {
-            const m = state.staffMembers.find((x) => x.uid === btn.dataset.uid);
-            if (!m) return;
-            await updateDoc(doc(db, 'staff', m.uid), { active: !m.active, updatedAt: serverTimestamp() });
-          }
-        });
 
         // Modal
         document.getElementById('modal-close-btn').addEventListener('click', () => {
@@ -3016,13 +2913,20 @@
         });
       }
 
-      function init() {
+      async function init() {
         bindEvents();
         testConnection();
 
         const hash = window.location.hash.replace('#', '');
         if (['register', 'scanner', 'attendees'].includes(hash)) {
           switchView(hash);
+        }
+
+        try {
+          await getRedirectResult(auth);
+        } catch (err) {
+          console.error('Google Redirect Result error:', err);
+          showGateAuthError(formatAuthErrorMessage(err));
         }
 
         onAuthStateChanged(auth, async (user) => {
